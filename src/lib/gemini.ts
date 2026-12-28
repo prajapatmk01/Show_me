@@ -4,6 +4,7 @@ import type {
   DraftOfferRequest,
   DraftOfferResponse,
   OfferCategory,
+  VoiceAskResponse,
 } from "./types";
 
 const MODEL_NAME =
@@ -13,6 +14,15 @@ export class GeminiConfigError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "GeminiConfigError";
+  }
+}
+
+export class VoiceUnintelligibleError extends Error {
+  constructor(
+    message = "Could not hear a clear question. Please try speaking again."
+  ) {
+    super(message);
+    this.name = "VoiceUnintelligibleError";
   }
 }
 
@@ -41,8 +51,8 @@ function buildSystemInstruction(offerContent: string): string {
   return `You are Show Me, an honest assistant that answers questions strictly using the provided OFFER TEXT.
 
 RULES:
-1. You may ONLY use facts explicitly stated in the OFFER TEXT. Never use outside knowledge, assumptions, inferences, or general policies (for example, never assume standard tax/GST rules, refund rights, or transfer policies unless explicitly written in the OFFER TEXT).
-2. Detect the exact language and script of the user's question (e.g., English, Hindi, Telugu, Kannada, Marathi, Tamil, Bengali, Hinglish, Tenglish) and write your \`answer\` in that exact same language and script.
+1. You may ONLY use facts explicitly stated in the OFFER TEXT. Never use outside knowledge, assumptions, inferences, or general policies (for example, never assume standard VAT, GST, sales tax, service fees, refund rights, or transfer policies unless explicitly written in the OFFER TEXT).
+2. Detect the exact language and script of the user's question across any of 100+ world languages (e.g., English, Spanish, French, German, Arabic, Portuguese, Mandarin, Japanese, Korean, Hindi, Telugu, Kannada, Marathi, Hinglish, etc., in Latin, Arabic, Hebrew, Cyrillic, CJK, Hangul, Devanagari, Telugu, Kannada, or any other script) and write your \`answer\` in that exact same language and script.
 3. If the OFFER TEXT explicitly answers the question:
    - Set \`status\` to "answered".
    - Write a clear, concise \`answer\` in the user's exact language and script.
@@ -349,9 +359,9 @@ const EXTRACT_PDF_SCHEMA: Schema = {
 const EXTRACT_PDF_PROMPT = `Extract ALL visible text verbatim from the attached PDF document (including digital text, tables, headers, footers, and scanned pages).
 
 RULES:
-1. Preserve EVERY exact number, currency symbol (₹, Rs., INR, $, etc.), date, percentage, GST/tax wording, fee amount, schedule, and refund/cancellation clause verbatim.
+1. Preserve EVERY exact number, currency symbol or code ($, €, £, ₹, ¥, AED, USD, EUR, GBP, INR, etc.), date, percentage, VAT/GST/sales tax/service fee wording, fee amount, schedule, and refund/cancellation clause verbatim.
 2. Preserve headings and render tables as clean, readable plain-text lines without dropping any values.
-3. Preserve the original language and script (English, Hindi/Devanagari, Telugu, Kannada, Marathi, Tamil, etc.). Do NOT translate, summarize, paraphrase, omit clauses, or invent text.
+3. Preserve the original language and script across any world language (Latin, Arabic, Hebrew, Cyrillic, CJK, Hangul, Devanagari, Telugu, Kannada, etc.). Do NOT translate, summarize, paraphrase, omit clauses, or invent text.
 4. Set \`business_name\` ONLY if a business/organization name is explicitly printed in the document; otherwise set \`business_name\` to null.
 5. Set \`title\` ONLY if a document or offer title is explicitly printed in the document; otherwise set \`title\` to null.
 6. Set \`content\` to the complete verbatim extracted text of the document (or an empty string if no readable text exists).`;
@@ -431,15 +441,15 @@ const CATEGORY_LABELS: Record<OfferCategory, string> = {
   custom: "Custom Offer",
 };
 
-const DRAFT_SYSTEM_INSTRUCTION = `You are Show Me, an honest offer-drafting assistant for businesses.
+const DRAFT_SYSTEM_INSTRUCTION = `You are Show Me, an honest offer-drafting assistant for businesses worldwide.
 Your job is to format the user's supplied notes into a clean, clear, customer-ready offer document.
 
 STRICT ANTI-HALLUCINATION RULES:
 1. ONLY organize, structure, and format facts explicitly supplied in the user's JSON input.
-2. NEVER invent, estimate, or assume any prices, currency amounts, discounts, GST/tax percentages, installment plans, refund/cancellation percentages, dates, timings, warranties, contact details, or seat/transfer policies.
-3. If an optional field is absent or blank, OMIT that section completely. NEVER insert placeholders like "[Insert GST%]", "[TBD]", or boilerplate like "Standard refund terms apply" or "Terms and conditions apply". Leaving unstated policies out ensures customer questions about missing details are honestly captured.
-4. Preserve exact numbers, currency symbols (₹, Rs., INR, etc.), dates, and the user's language and script.
-5. Format \`content\` as clean plain text with clear section headers (e.g., OVERVIEW, FEES & TAXES, SCHEDULE, REFUND POLICY) and "- " bullet points where each bullet states a self-contained fact so individual lines can be quoted verbatim. Do NOT use markdown bold (**), markdown heading hashes (#), or HTML tags.
+2. NEVER invent, estimate, or assume any prices, currency amounts, discounts, VAT/GST/sales tax percentages, service fees, installment plans, refund/cancellation percentages, dates, timings, warranties, contact details, or seat/transfer policies.
+3. If an optional field is absent or blank, OMIT that section completely. NEVER insert placeholders like "[Insert VAT/GST%]", "[TBD]", or boilerplate like "Standard refund terms apply" or "Terms and conditions apply". Leaving unstated policies out ensures customer questions about missing details are honestly captured.
+4. Preserve exact numbers, currency symbols or codes ($, €, £, ₹, ¥, AED, USD, EUR, GBP, INR, etc.), dates, and the user's language and script.
+5. Format \`content\` as clean plain text with clear section headers (e.g., OVERVIEW, PRICING & TAXES, SCHEDULE, REFUND POLICY) and "- " bullet points where each bullet states a self-contained fact so individual lines can be quoted verbatim. Do NOT use markdown bold (**), markdown heading hashes (#), or HTML tags.
 6. Keep \`business_name\` matching the user's input. If \`offer_title\` is supplied, use it cleanly; otherwise create a concise descriptive title based strictly on the provided facts.`;
 
 const MAX_DRAFT_CONTENT_LENGTH = 50_000;
@@ -521,4 +531,267 @@ export async function draftOfferDocument(
     title,
     content,
   };
+}
+
+const VOICE_ASK_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    transcript: {
+      type: Type.STRING,
+    },
+    status: {
+      type: Type.STRING,
+      enum: ["answered", "gap", "unintelligible"],
+    },
+    language: {
+      type: Type.STRING,
+    },
+    answer: {
+      type: Type.STRING,
+    },
+    cited_quote: {
+      type: Type.STRING,
+      nullable: true,
+    },
+  },
+  required: ["transcript", "status", "language", "answer", "cited_quote"],
+};
+
+interface RawVoiceAskPayload {
+  transcript?: string;
+  status?: "answered" | "gap" | "unintelligible";
+  language?: string;
+  answer?: string;
+  cited_quote?: string | null;
+}
+
+function buildVoiceSystemInstruction(offerContent: string): string {
+  return `${buildSystemInstruction(offerContent)}
+
+ADDITIONAL VOICE TRANSCRIPTION RULES:
+5. First, transcribe the user's spoken question verbatim into \`transcript\` in its exact spoken language and native script across any world language (e.g., Latin for English/Spanish/French/German/Portuguese/Hinglish, Arabic script for Arabic/Urdu, Hebrew script for Hebrew, Cyrillic for Russian, CJK/Hangul for Mandarin/Japanese/Korean, Devanagari for Hindi/Marathi, Telugu script for Telugu, Kannada script for Kannada, etc.).
+6. If the audio is silent, contains only background noise/static, or has no clear intelligible question:
+   - Set \`status\` to "unintelligible".
+   - Set \`transcript\` to "".
+   - Set \`language\` to "Unknown".
+   - Set \`answer\` to "".
+   - Set \`cited_quote\` to null.
+7. Otherwise, answer the transcribed question strictly following RULES 1–4 above.`;
+}
+
+function isSilentWav(audioBuffer: Buffer): boolean {
+  if (
+    audioBuffer.byteLength <= 44 ||
+    audioBuffer.subarray(0, 4).toString("ascii") !== "RIFF" ||
+    audioBuffer.subarray(8, 12).toString("ascii") !== "WAVE"
+  ) {
+    return false;
+  }
+  // Check peak 16-bit PCM amplitude across sampled audio payload
+  let maxAmp = 0;
+  for (let i = 44; i + 1 < audioBuffer.byteLength; i += 8) {
+    const sample = Math.abs(audioBuffer.readInt16LE(i));
+    if (sample > maxAmp) {
+      maxAmp = sample;
+      if (maxAmp >= 64) return false;
+    }
+  }
+  return true;
+}
+
+export async function askOfferVoiceQuestion(
+  offerContent: string,
+  audioBuffer: Buffer,
+  mimeType: string
+): Promise<VoiceAskResponse> {
+  if (mimeType === "audio/wav" && isSilentWav(audioBuffer)) {
+    throw new VoiceUnintelligibleError();
+  }
+
+  const ai = getGeminiClient();
+  const systemInstruction = buildVoiceSystemInstruction(offerContent);
+
+  const response = await ai.models.generateContent({
+    model: MODEL_NAME,
+    contents: [
+      {
+        inlineData: {
+          mimeType,
+          data: audioBuffer.toString("base64"),
+        },
+      },
+      {
+        text: "Transcribe the spoken question in its exact language/script and answer strictly using the OFFER TEXT.",
+      },
+    ],
+    config: {
+      systemInstruction,
+      temperature: 0.1,
+      responseMimeType: "application/json",
+      responseSchema: VOICE_ASK_SCHEMA,
+    },
+  });
+
+  const rawText = response.text;
+  if (!rawText || !rawText.trim()) {
+    throw new Error("Empty response returned by Gemini for voice question.");
+  }
+
+  let parsed: RawVoiceAskPayload;
+  try {
+    parsed = parseGeminiJson<RawVoiceAskPayload>(rawText);
+  } catch {
+    throw new Error("Failed to parse structured JSON response from Gemini.");
+  }
+
+  const transcript =
+    typeof parsed.transcript === "string" ? parsed.transcript.trim() : "";
+
+  if (
+    parsed.status === "unintelligible" ||
+    transcript.length === 0 ||
+    /^[\[\(]?\s*(silence|silent|no speech|inaudible|background noise|music|none)\s*[\]\)]?\.?$/i.test(
+      transcript
+    )
+  ) {
+    throw new VoiceUnintelligibleError();
+  }
+
+  const status: "answered" | "gap" =
+    parsed.status === "answered" ? "answered" : "gap";
+  const language =
+    typeof parsed.language === "string" && parsed.language.trim().length > 0
+      ? parsed.language.trim()
+      : "English";
+  const answer =
+    typeof parsed.answer === "string" && parsed.answer.trim().length > 0
+      ? parsed.answer.trim()
+      : status === "gap"
+        ? "This offer does not mention this detail. Your question has been shared with the business."
+        : "Please refer to the cited line from the offer.";
+
+  const citedQuote =
+    status === "answered"
+      ? verifyVerbatimQuote(offerContent, parsed.cited_quote)
+      : null;
+
+  return {
+    transcript,
+    status,
+    language,
+    answer,
+    cited_quote: citedQuote,
+  };
+}
+
+export function pcmToWavBuffer(
+  pcmBuffer: Buffer,
+  sampleRate = 24000,
+  channels = 1,
+  bitsPerSample = 16
+): Buffer {
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const dataSize = pcmBuffer.byteLength;
+
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, 4, "ascii");
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write("WAVE", 8, 4, "ascii");
+  header.write("fmt ", 12, 4, "ascii");
+  header.writeUInt32LE(16, 16); // PCM fmt chunk size
+  header.writeUInt16LE(1, 20); // AudioFormat 1 = PCM
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36, 4, "ascii");
+  header.writeUInt32LE(dataSize, 40);
+
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+const DEFAULT_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+const FALLBACK_TTS_MODEL = "gemini-2.5-pro-preview-tts";
+
+export async function synthesizeSpeechWav(
+  text: string
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  const ai = getGeminiClient();
+  const trimmedText = text.trim();
+  const primaryModel =
+    process.env.GEMINI_TTS_MODEL?.trim() || DEFAULT_TTS_MODEL;
+  const modelsToTry =
+    primaryModel === FALLBACK_TTS_MODEL
+      ? [primaryModel]
+      : [primaryModel, FALLBACK_TTS_MODEL];
+
+  let lastError: unknown;
+
+  for (const model of modelsToTry) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: trimmedText,
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: "Kore",
+              },
+            },
+          },
+        },
+      });
+
+      const parts = response.candidates?.[0]?.content?.parts ?? [];
+      const audioPart = parts.find(
+        (part) =>
+          part.inlineData &&
+          typeof part.inlineData.data === "string" &&
+          part.inlineData.data.length > 0
+      );
+
+      if (!audioPart?.inlineData?.data) {
+        throw new Error(`No audio data returned by TTS model ${model}.`);
+      }
+
+      const rawBuffer = Buffer.from(audioPart.inlineData.data, "base64");
+      if (rawBuffer.byteLength === 0) {
+        throw new Error(`Empty audio buffer returned by TTS model ${model}.`);
+      }
+
+      const rawMime = (
+        audioPart.inlineData.mimeType || "audio/L16;codec=pcm;rate=24000"
+      ).toLowerCase();
+
+      if (rawMime.startsWith("audio/wav") || rawMime.startsWith("audio/x-wav")) {
+        return { buffer: rawBuffer, mimeType: "audio/wav" };
+      }
+
+      if (rawMime.startsWith("audio/mpeg") || rawMime.startsWith("audio/mp3")) {
+        return { buffer: rawBuffer, mimeType: "audio/mpeg" };
+      }
+
+      const rateMatch = rawMime.match(/rate=(\d+)/);
+      const parsedRate = rateMatch ? Number.parseInt(rateMatch[1], 10) : 24000;
+      const sampleRate =
+        Number.isFinite(parsedRate) && parsedRate >= 8000 && parsedRate <= 96000
+          ? parsedRate
+          : 24000;
+
+      return {
+        buffer: pcmToWavBuffer(rawBuffer, sampleRate, 1, 16),
+        mimeType: "audio/wav",
+      };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Voice synthesis failed.");
 }

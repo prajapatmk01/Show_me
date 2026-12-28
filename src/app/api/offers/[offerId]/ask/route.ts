@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addGap, getOffer } from "@/lib/db";
+import { addGap, getOffer, isOfferExpired } from "@/lib/db";
 import { askOfferQuestion, GeminiConfigError } from "@/lib/gemini";
 import type { AskRequest, AskResponse } from "@/lib/types";
 
@@ -53,6 +53,13 @@ export async function POST(request: Request, context: RouteContext) {
     const offer = await getOffer(offerId);
     if (!offer) {
       return NextResponse.json({ error: "Offer not found." }, { status: 404 });
+    }
+
+    if (isOfferExpired(offer)) {
+      return NextResponse.json(
+        { error: "This offer link has expired.", expired: true },
+        { status: 410 }
+      );
     }
 
     if (!process.env.GEMINI_API_KEY?.trim()) {

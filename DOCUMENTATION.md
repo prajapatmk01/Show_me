@@ -2,7 +2,7 @@
 
 > **Live Production Service:** https://show-me-679014255276.asia-south1.run.app  
 > **GCP Project:** `gemini-sprints26hyd-1250` (`asia-south1` / Mumbai)  
-> **Active Cloud Run Revision:** `show-me-00003-s84`
+> **Active Cloud Run Revision:** `show-me-00005-7jk` *(Global 100+ Languages + Voice-to-Voice + GDPR Privacy)*
 
 ---
 
@@ -380,6 +380,8 @@ docker run -p 8080:8080 -e GEMINI_API_KEY="YOUR_GEMINI_API_KEY" show-me
 ---
 
 ## 10. Google Cloud Run Deployment Runbook
+
+> **Interactive One-Script Option:** Prefer a guided wizard? Run `.\scripts\deploy-cloud-run.ps1` (or `npm run deploy:cloudrun`) in PowerShell to walk interactively through authentication, APIs, Firestore, Secret Manager, IAM (with automatic lab-account fallback), Cloud Run deployment, and live E2E verification.
 
 This runbook reproduces the exact verified deployment on project **`gemini-sprints26hyd-1250`** in **`asia-south1` (Mumbai)**.
 

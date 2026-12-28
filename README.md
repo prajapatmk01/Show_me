@@ -40,7 +40,8 @@ Across India, schools, clinics, coaching centers, freelancers, and local shops s
   - **Paste Text** directly.
   - **Upload File** (`.pdf`, `.docx`, `.doc`, `.txt`, `.md` up to 10 MB)—including **scanned / photo PDFs** extracted verbatim via Gemini native inline PDF.
   - **Draft with AI** — guided intake across 5 SMB templates (*Coaching*, *Clinic*, *Freelance*, *Local Business*, *Custom*) that formats only the facts you provide and **never invents prices, GST %, or fake refund rules**.
-- **WhatsApp-Ready Sharing:** Instant shareable link with Copy Link, Customer Preview, and 1-click **Share on WhatsApp**.
+- **Global Ready (100+ Languages & RTL):** Includes a live **6-language UI Switcher** (`English`, `Español`, `Français`, `العربية [RTL]`, `हिन्दी`, `తెలుగు`), `dir="auto"` RTL script support, **Global Demo Presets** (`₹` India, `$` US/Global, `€` EU), **16-country E.164 phone dial picker**, **Email (`mailto:`) + WhatsApp** follow-ups, optional **Link Expiration (`410 Gone`)**, and **1-click Delete Offer & Data** (GDPR/DPDP).
+- **WhatsApp & Email Ready Sharing:** Instant shareable link with Copy Link, Customer Preview, and 1-click **Share on WhatsApp**.
 - **Live Customer Activity Dashboard (4s Auto-Sync):**
   - **KPI Summary Strip:** Live counts of **Accepted**, **Callbacks**, and **Open Gaps**.
   - **Customer Follow-Ups:** Real-time acceptances and callback requests with `SM-XXXX` reference codes, 1-click **WhatsApp Customer**, and **Mark Contacted** tracking.
@@ -49,7 +50,7 @@ Across India, schools, clinics, coaching centers, freelancers, and local shops s
 ### For Customers (Public Recipient View — `/o/[offerId]`)
 - **Zero Login, Mobile-First:** Opens directly from WhatsApp in any mobile browser.
 - **Strict Grounding (Zero Hallucination):** Powered by Gemini Structured Outputs—every answer is either backed by a verified verbatim quote or honestly flagged as *"Not mentioned in offer."*
-- **Multilingual Answers + Exact Citations:** Ask in Hindi, Telugu, Kannada, Marathi, Hinglish, or English and verify the exact original English line inside a **Google Docs-style Full-Offer Drawer**.
+- **Multilingual Text & Voice-to-Voice Q&A:** Tap the **Mic button** to speak in Hindi, Telugu, Kannada, Marathi, Hinglish, or English (no upfront language picker—powered by `gemini-3.5-flash-lite` inline audio) and hear verified answers read aloud via **Gemini Native TTS** (`Listen` / `Voice Reply`), while verifying the exact original English line inside a **Google Docs-style Full-Offer Drawer**.
 - **Seamless Next Steps (`Ready to Proceed →`):** Clean slide-over sheet to **Accept Offer & Proceed** or **Request a Callback**, generating a **Verified Confirmation Receipt** (`SM-XXXX`) with a next-steps checklist and 1-click WhatsApp confirmation.
 
 ---
@@ -106,6 +107,13 @@ Open **http://localhost:8080** in your browser.
 With the server running, verify all 7 core checks (health, offer creation, English GST citation, week-2 refund citation, seat-transfer gap logging, and Hindi multilingual Q&A):
 ```bash
 npm run verify:demo
+```
+
+### 4. One-Command Guided Cloud Run Deployment (Windows PowerShell)
+To be guided interactively through `gcloud` login, API enablement, Firestore provisioning, Secret Manager setup, IAM, Cloud Run deployment, and live verification:
+```powershell
+.\scripts\deploy-cloud-run.ps1
+# or: npm run deploy:cloudrun
 ```
 
 ---

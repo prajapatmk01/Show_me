@@ -37,31 +37,31 @@ const CATEGORY_PRESETS: readonly CategoryPreset[] = [
     id: "coaching_education",
     label: "Coaching / Education",
     summaryPlaceholder:
-      "e.g., 8-week Python & Web Dev Bootcamp for college students, live online Mon/Wed/Fri + Saturday doubt lab at our Hyderabad campus, max 25 students, completion certificate...",
+      "e.g., 8-week Full-Stack & AI Bootcamp, live online Mon/Wed/Fri + Saturday lab, max 25 students, 1:1 mentor hours, completion certificate...",
   },
   {
     id: "clinic_healthcare",
     label: "Clinic / Healthcare",
     summaryPlaceholder:
-      "e.g., Comprehensive preventive health checkup package including CBC, lipid profile, thyroid panel, fasting glucose, ECG, and 1:1 physician consultation...",
+      "e.g., Preventive health or dental package including diagnostic scan, lab panel, treatment plan, follow-up visits, and specialist consultation...",
   },
   {
     id: "freelance_services",
     label: "Freelance / Services",
     summaryPlaceholder:
-      "e.g., Custom 5-page responsive business website design and development, mobile optimization, 2 revision rounds, basic SEO setup, and handover...",
+      "e.g., Fixed-scope 8-page responsive website redesign in Figma + Next.js, 2 rounds of revisions, CMS handoff, and 14 days post-launch support...",
   },
   {
     id: "local_business",
     label: "Local Business / Quote",
     summaryPlaceholder:
-      "e.g., Full interior painting quote for a 3BHK apartment (~1,450 sq ft) using washable matte emulsion, 2 coats putty + primer + 2 coats paint, labor included...",
+      "e.g., Full interior renovation or painting quote for a 1,500 sq ft residence including materials, labor, site cleanup, and 1-year workmanship warranty...",
   },
   {
     id: "custom",
     label: "Custom",
     summaryPlaceholder:
-      "Describe what you are offering, what is included, key deliverables, or terms in plain words (any language)...",
+      "Describe what you are offering, inclusions, deliverables, or terms in plain words (any language)...",
   },
 ] as const;
 
@@ -224,11 +224,12 @@ export function OfferDraftBuilder({
           <input
             id="draft-business-name"
             type="text"
+            dir="auto"
             required
             disabled={isBusy}
             value={businessName}
             onChange={(e) => onBusinessNameChange(e.target.value)}
-            placeholder="e.g., BrightMinds Academy"
+            placeholder="e.g., NorthStar Studio or BrightMinds Academy"
             maxLength={120}
             className="mt-1.5 w-full rounded-xl border border-[#DADCE0] bg-white px-3.5 py-2.5 text-[15px] text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none disabled:bg-[#F8F9FA]"
           />
@@ -245,6 +246,7 @@ export function OfferDraftBuilder({
           <input
             id="draft-offer-title"
             type="text"
+            dir="auto"
             disabled={isBusy}
             value={offerTitle}
             onChange={(e) => onOfferTitleChange(e.target.value)}
@@ -270,6 +272,7 @@ export function OfferDraftBuilder({
         </div>
         <textarea
           id="draft-summary"
+          dir="auto"
           rows={4}
           required
           disabled={isBusy}
@@ -308,11 +311,12 @@ export function OfferDraftBuilder({
             </label>
             <textarea
               id="draft-pricing"
+              dir="auto"
               rows={2}
               disabled={isBusy}
               value={draftState.pricing_and_taxes}
               onChange={(e) => updateField("pricing_and_taxes", e.target.value)}
-              placeholder="e.g., ₹24,000 inclusive of 18% GST; ₹4,000 deposit via UPI/NEFT"
+              placeholder="e.g., $2,400 USD (incl. VAT/GST/sales tax); 30% deposit via Stripe, bank transfer, or UPI"
               maxLength={2000}
               className="mt-1 w-full resize-y rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none disabled:bg-[#F8F9FA]"
             />
@@ -327,13 +331,14 @@ export function OfferDraftBuilder({
             </label>
             <textarea
               id="draft-schedule"
+              dir="auto"
               rows={2}
               disabled={isBusy}
               value={draftState.schedule_or_validity}
               onChange={(e) =>
                 updateField("schedule_or_validity", e.target.value)
               }
-              placeholder="e.g., Starts 12 Jan 2027; Mon/Wed/Fri 6–8:30 PM IST; quote valid 15 days"
+              placeholder="e.g., 6-week timeline starting Jan 12; quote valid for 15 days"
               maxLength={2000}
               className="mt-1 w-full resize-y rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none disabled:bg-[#F8F9FA]"
             />
@@ -348,13 +353,14 @@ export function OfferDraftBuilder({
             </label>
             <textarea
               id="draft-refund"
+              dir="auto"
               rows={2}
               disabled={isBusy}
               value={draftState.refund_or_cancellation}
               onChange={(e) =>
                 updateField("refund_or_cancellation", e.target.value)
               }
-              placeholder="e.g., 100% refund before start; 50% during Weeks 1–2; no refunds after"
+              placeholder="e.g., 100% refund before kickoff; 50% within first 14 days; non-refundable thereafter"
               maxLength={2000}
               className="mt-1 w-full resize-y rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none disabled:bg-[#F8F9FA]"
             />
@@ -369,11 +375,12 @@ export function OfferDraftBuilder({
             </label>
             <textarea
               id="draft-additional"
+              dir="auto"
               rows={2}
               disabled={isBusy}
               value={draftState.additional_terms}
               onChange={(e) => updateField("additional_terms", e.target.value)}
-              placeholder="e.g., Students bring own laptop (8 GB RAM); support Mon–Sat 9:30 AM–6:30 PM"
+              placeholder="e.g., Support Mon–Fri 9 AM–6 PM; revisions, equipment, or warranty terms"
               maxLength={4000}
               className="mt-1 w-full resize-y rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none disabled:bg-[#F8F9FA]"
             />

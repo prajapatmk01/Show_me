@@ -5,6 +5,8 @@ node_modules
 .env.*
 .local-data
 *.md
+*.mp4
+submission-assets/
 Dockerfile
 .gcloudignore
 .DS_Store

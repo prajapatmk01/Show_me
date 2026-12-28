@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { BookOpenCheck, FileText, X } from "lucide-react";
+import { useLocale } from "@/lib/i18n";
 
 interface OfferDrawerProps {
   isOpen: boolean;
@@ -113,6 +114,7 @@ export function OfferDrawer({
 }: OfferDrawerProps) {
   const markRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const { t } = useLocale();
 
   const quoteMatch = useMemo(
     () => locateQuoteInOffer(content, highlightedQuote),
@@ -193,11 +195,12 @@ export function OfferDrawer({
               <FileText className="h-[18px] w-[18px]" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[#5F6368]">
+              <p dir="auto" className="truncate text-xs font-medium text-[#5F6368]">
                 {businessName}
               </p>
               <h2
                 id="offer-drawer-title"
+                dir="auto"
                 className="font-display mt-0.5 text-base font-medium text-[#1F1F1F] sm:text-lg"
               >
                 {offerTitle}
@@ -254,7 +257,10 @@ export function OfferDrawer({
               </span>
             </div>
 
-            <div className="whitespace-pre-wrap text-[14px] leading-[1.7] text-[#1F1F1F] sm:text-[15px]">
+            <div
+              dir="auto"
+              className="whitespace-pre-wrap text-[14px] leading-[1.7] text-[#1F1F1F] sm:text-[15px]"
+            >
               {quoteMatch ? (
                 <>
                   {content.slice(0, quoteMatch.start)}
@@ -277,7 +283,7 @@ export function OfferDrawer({
             onClick={onClose}
             className="inline-flex h-10 w-full items-center justify-center rounded-full bg-[#EAF0FA] px-5 text-sm font-medium text-[#041E49] transition-colors hover:bg-[#D3E3FD] focus:ring-2 focus:ring-[#1A73E8] focus:outline-none sm:w-auto"
           >
-            Back to Q&amp;A
+            {t.backToQa}
           </button>
         </div>
       </div>

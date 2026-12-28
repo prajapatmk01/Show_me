@@ -9,3 +9,5 @@ node_modules/
 venv/
 __pycache__/
 *.md
+*.mp4
+submission-assets/

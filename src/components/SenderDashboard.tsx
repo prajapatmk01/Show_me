@@ -5,6 +5,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowUpRight,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -15,12 +16,14 @@ import {
   Globe,
   Link2,
   Loader2,
+  Mail,
   MessageCircle,
   PhoneCall,
   Plus,
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Trash2,
   Upload,
   UserCheck,
   X,
@@ -33,7 +36,19 @@ import {
 } from "@/components/OfferDraftBuilder";
 import { OfferDrawer } from "@/components/OfferDrawer";
 import { OfferFileUploader } from "@/components/OfferFileUploader";
-import { DEMO_OFFER } from "@/lib/demo-offer";
+import {
+  DEMO_OFFER,
+  GLOBAL_DEMO_PRESETS,
+  type DemoPreset,
+} from "@/lib/demo-offer";
+import { useLocale } from "@/lib/i18n";
+import {
+  extractWhatsAppDigits,
+  formatE164,
+  GLOBAL_DIAL_CODES,
+  isEmailContact,
+  splitDialCode,
+} from "@/lib/phone";
 import type {
   CreateOfferRequest,
   CreateOfferResponse,
@@ -51,6 +66,7 @@ const POLL_INTERVAL_MS = 4000;
 type ActivityTab = "followups" | "gaps";
 type GapTab = "all" | "open" | "resolved";
 type CreationMode = "paste" | "upload" | "draft";
+type ExpirationOption = "none" | "7" | "30" | "90";
 
 interface ReviewBanner {
   kind: "extracted" | "drafted";
@@ -86,9 +102,16 @@ function formatTimestamp(isoString: string): string {
   });
 }
 
-function extractPhoneDigits(raw: string): string | null {
-  const digits = raw.replace(/\D/g, "");
-  return digits.length >= 7 ? digits : null;
+function formatExpiryDate(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -122,15 +145,20 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function SenderDashboard() {
+  const { t } = useLocale();
+
   const [businessName, setBusinessName] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
 
-  // Optional follow-up & next-step fields
-  const [contactWhatsapp, setContactWhatsapp] = useState("");
+  // Optional follow-up, next-step & expiration fields
+  const [contactDialCode, setContactDialCode] = useState("+1");
+  const [contactWhatsappLocal, setContactWhatsappLocal] = useState("");
   const [contactEmail, setContactEmail] = useState("");
   const [nextStepUrl, setNextStepUrl] = useState("");
   const [nextStepLabel, setNextStepLabel] = useState("");
+  const [expirationOption, setExpirationOption] =
+    useState<ExpirationOption>("none");
   const [showFollowUpConfig, setShowFollowUpConfig] = useState(false);
 
   const [creationMode, setCreationMode] = useState<CreationMode>("paste");
@@ -149,7 +177,10 @@ export function SenderDashboard() {
   const [isRestoring, setIsRestoring] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [loadingPresetId, setLoadingPresetId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [togglingGapIds, setTogglingGapIds] = useState<Record<string, boolean>>(
     {}
   );
@@ -186,7 +217,7 @@ export function SenderDashboard() {
           cache: "no-store",
         });
 
-        if (res.status === 404) {
+        if (res.status === 404 || res.status === 410) {
           window.localStorage.removeItem(STORAGE_KEY);
           setActiveOffer(null);
           setGaps([]);
@@ -302,6 +333,7 @@ export function SenderDashboard() {
           business_name: payload.business_name?.trim() || undefined,
           title: payload.title?.trim() || undefined,
           content: trimmedContent,
+          expires_in_days: payload.expires_in_days ?? null,
           contact_whatsapp: payload.contact_whatsapp?.trim() || undefined,
           contact_email: payload.contact_email?.trim() || undefined,
           next_step_url: payload.next_step_url?.trim() || undefined,
@@ -325,6 +357,7 @@ export function SenderDashboard() {
       setGapTab("all");
       setActivityTab("followups");
       setHasUserPinnedActivityTab(false);
+      setConfirmingDelete(false);
       setReviewBanner(null);
       setCopied(false);
       setLastSyncedAt(
@@ -348,30 +381,68 @@ export function SenderDashboard() {
       );
     } finally {
       setIsDemoLoading(false);
+      setLoadingPresetId(null);
       setIsSubmitting(false);
     }
   };
 
   const handleLoadDemoAndCreate = async () => {
+    const split = splitDialCode(DEMO_OFFER.contact_whatsapp);
     setBusinessName(DEMO_OFFER.business_name);
     setTitle(DEMO_OFFER.title);
     setContent(DEMO_OFFER.content);
-    setContactWhatsapp(DEMO_OFFER.contact_whatsapp);
+    setContactDialCode(split.dialCode);
+    setContactWhatsappLocal(split.local);
     setContactEmail(DEMO_OFFER.contact_email);
     setNextStepLabel(DEMO_OFFER.next_step_label);
     setNextStepUrl("");
+    setExpirationOption("none");
     setReviewBanner(null);
     await submitOffer(DEMO_OFFER, true);
   };
 
+  const handleLoadPreset = async (preset: DemoPreset) => {
+    setLoadingPresetId(preset.id);
+    const split = splitDialCode(preset.contact_whatsapp ?? "");
+    setBusinessName(preset.business_name);
+    setTitle(preset.title);
+    setContent(preset.content);
+    setContactDialCode(split.dialCode);
+    setContactWhatsappLocal(split.local);
+    setContactEmail(preset.contact_email ?? "");
+    setNextStepLabel(preset.next_step_label ?? "");
+    setNextStepUrl(preset.next_step_url ?? "");
+    setExpirationOption("none");
+    setReviewBanner(null);
+    await submitOffer(
+      {
+        business_name: preset.business_name,
+        title: preset.title,
+        content: preset.content,
+        contact_whatsapp: preset.contact_whatsapp,
+        contact_email: preset.contact_email,
+        next_step_url: preset.next_step_url,
+        next_step_label: preset.next_step_label,
+      },
+      true
+    );
+  };
+
   const handleFormSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const formattedPhone = contactWhatsappLocal.trim()
+      ? formatE164(contactDialCode, contactWhatsappLocal)
+      : undefined;
+    const expiresDays =
+      expirationOption === "none" ? null : Number(expirationOption);
+
     await submitOffer(
       {
         business_name: businessName,
         title,
         content,
-        contact_whatsapp: contactWhatsapp,
+        expires_in_days: expiresDays,
+        contact_whatsapp: formattedPhone,
         contact_email: contactEmail,
         next_step_url: nextStepUrl,
         next_step_label: nextStepLabel,
@@ -429,6 +500,7 @@ export function SenderDashboard() {
     setGapTab("all");
     setActivityTab("gaps");
     setHasUserPinnedActivityTab(false);
+    setConfirmingDelete(false);
     setCreationMode("paste");
     setDraftState(INITIAL_DRAFT_STATE);
     setReviewBanner(null);
@@ -437,10 +509,12 @@ export function SenderDashboard() {
     setBusinessName("");
     setTitle("");
     setContent("");
-    setContactWhatsapp("");
+    setContactDialCode("+1");
+    setContactWhatsappLocal("");
     setContactEmail("");
     setNextStepUrl("");
     setNextStepLabel("");
+    setExpirationOption("none");
     setShowFollowUpConfig(false);
   };
 
@@ -448,13 +522,16 @@ export function SenderDashboard() {
     if (!activeOffer) {
       return;
     }
+    const split = splitDialCode(activeOffer.contact_whatsapp ?? "");
     setBusinessName(activeOffer.business_name);
     setTitle(activeOffer.title);
     setContent(activeOffer.content);
-    setContactWhatsapp(activeOffer.contact_whatsapp ?? "");
+    setContactDialCode(split.dialCode);
+    setContactWhatsappLocal(split.local);
     setContactEmail(activeOffer.contact_email ?? "");
     setNextStepUrl(activeOffer.next_step_url ?? "");
     setNextStepLabel(activeOffer.next_step_label ?? "");
+    setExpirationOption("none");
     setShowFollowUpConfig(
       Boolean(
         activeOffer.contact_whatsapp ||
@@ -472,10 +549,45 @@ export function SenderDashboard() {
     setGaps([]);
     setResponses([]);
     setGapTab("all");
+    setConfirmingDelete(false);
     setCreationMode("paste");
     setReviewBanner(null);
     setPollError(null);
     setFormError(null);
+  };
+
+  const handleDeleteOfferAndData = async () => {
+    if (!activeOffer || isDeleting) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setPollError(null);
+
+    try {
+      const res = await fetch(
+        `/api/offers/${encodeURIComponent(activeOffer.id)}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      if (!res.ok && res.status !== 404) {
+        const errBody = (await res
+          .json()
+          .catch(() => ({}))) as ApiErrorPayload;
+        throw new Error(errBody.error || "Could not delete offer right now.");
+      }
+
+      handleCreateAnother();
+    } catch (err) {
+      setPollError(
+        err instanceof Error ? err.message : "Failed to delete offer data."
+      );
+      setConfirmingDelete(false);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleCopyLink = async () => {
@@ -602,7 +714,7 @@ export function SenderDashboard() {
 
   const whatsappUrl = activeOffer
     ? `https://wa.me/?text=${encodeURIComponent(
-        `Hi! Here is our offer "${activeOffer.title}" from ${activeOffer.business_name}. You can ask any question about it in English, Hindi, Telugu, Kannada, or Marathi here: ${fullShareUrl}`
+        `Hi! Here is our offer "${activeOffer.title}" from ${activeOffer.business_name}. You can ask any question about it by text or voice in any language here: ${fullShareUrl}`
       )}`
     : "#";
 
@@ -626,10 +738,11 @@ export function SenderDashboard() {
   );
 
   const configuredFollowUpFieldsCount = [
-    contactWhatsapp,
+    contactWhatsappLocal,
     contactEmail,
     nextStepUrl,
     nextStepLabel,
+    expirationOption !== "none" ? expirationOption : "",
   ].filter((v) => v.trim().length > 0).length;
 
   const filteredGaps = useMemo(() => {
@@ -650,10 +763,10 @@ export function SenderDashboard() {
             <button
               type="button"
               onClick={handleCreateAnother}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#DCE3F0] bg-white px-4 text-sm font-medium text-[#1F1F1F] transition-colors hover:border-[#C2D7FC] hover:bg-[#F0F4F9] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#DCE3F0] bg-white px-3.5 text-xs font-medium text-[#1F1F1F] transition-colors hover:border-[#C2D7FC] hover:bg-[#F0F4F9] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none sm:px-4 sm:text-sm"
             >
               <Plus className="h-4 w-4 text-[#0B57D0]" aria-hidden="true" />
-              <span>New Offer</span>
+              <span>{t.newOffer}</span>
             </button>
           ) : undefined
         }
@@ -674,17 +787,18 @@ export function SenderDashboard() {
 
           <div className="relative z-10">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-[#D8E6FF] backdrop-blur-sm">
-              <Sparkles className="h-3.5 w-3.5 text-[#FBBC04]" aria-hidden="true" />
-              <span>Zero-hallucination multilingual offer Q&amp;A</span>
+              <Sparkles
+                className="h-3.5 w-3.5 text-[#FBBC04]"
+                aria-hidden="true"
+              />
+              <span>{t.heroPill}</span>
             </span>
 
             <h1 className="font-display mt-3.5 max-w-3xl text-[26px] leading-[1.2] font-medium tracking-[-0.015em] text-white sm:text-[34px]">
-              Turn any offer into a verified multilingual Q&amp;A link
+              {t.heroTitle}
             </h1>
             <p className="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-[#D8E6FF]">
-              Customers ask in Hindi, Telugu, Kannada, Marathi, Hinglish, or
-              English and get cited answers—then accept or request a callback
-              while missing details appear on your live Gap List.
+              {t.heroSubtitle}
             </p>
 
             {/* 3 Translucent Glass Step Pills */}
@@ -694,9 +808,11 @@ export function SenderDashboard() {
                   1
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-white">Add Offer</p>
+                  <p className="text-[13px] font-medium text-white">
+                    {t.step1Title}
+                  </p>
                   <p className="truncate text-xs text-[#C7DBFF]">
-                    Paste, upload, or draft with AI
+                    {t.step1Desc}
                   </p>
                 </div>
               </div>
@@ -706,9 +822,11 @@ export function SenderDashboard() {
                   2
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-white">Share Link</p>
+                  <p className="text-[13px] font-medium text-white">
+                    {t.step2Title}
+                  </p>
                   <p className="truncate text-xs text-[#C7DBFF]">
-                    WhatsApp-ready, no login needed
+                    {t.step2Desc}
                   </p>
                 </div>
               </div>
@@ -719,10 +837,10 @@ export function SenderDashboard() {
                 </span>
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium text-white">
-                    Close &amp; Catch Gaps
+                    {t.step3Title}
                   </p>
                   <p className="truncate text-xs text-[#C7DBFF]">
-                    Track acceptances, callbacks &amp; gaps
+                    {t.step3Desc}
                   </p>
                 </div>
               </div>
@@ -745,18 +863,43 @@ export function SenderDashboard() {
             <section className="lg:col-span-5">
               <div className="studio-card overflow-hidden rounded-[24px]">
                 <div className="border-b border-[#D3E3FD] bg-gradient-to-r from-[#EBF2FE] to-[#F3F6FF] px-5 py-5 sm:px-6">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EA] px-3 py-1 text-xs font-medium text-[#137333] ring-1 ring-[#CEEAD6]">
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Link ready to share
-                  </span>
-                  <p className="mt-3 text-xs font-medium text-[#444746]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EA] px-3 py-1 text-xs font-medium text-[#137333] ring-1 ring-[#CEEAD6]">
+                      <CheckCircle2
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      {t.linkReady}
+                    </span>
+
+                    {activeOffer.expires_at && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#444746] ring-1 ring-[#D3E3FD]">
+                        <CalendarClock
+                          className="h-3 w-3 text-[#0B57D0]"
+                          aria-hidden="true"
+                        />
+                        Expires {formatExpiryDate(activeOffer.expires_at)}
+                      </span>
+                    )}
+                  </div>
+
+                  <p
+                    dir="auto"
+                    className="mt-3 text-xs font-medium text-[#444746]"
+                  >
                     {activeOffer.business_name}
                   </p>
-                  <h2 className="font-display mt-0.5 text-[19px] leading-snug font-medium text-[#041E49]">
+                  <h2
+                    dir="auto"
+                    className="font-display mt-0.5 text-[19px] leading-snug font-medium text-[#041E49]"
+                  >
                     {activeOffer.title}
                   </h2>
                   {activeOffer.next_step_label && (
-                    <p className="mt-2.5 rounded-xl border border-[#D3E3FD] bg-white/75 px-3 py-2 text-xs text-[#444746]">
+                    <p
+                      dir="auto"
+                      className="mt-2.5 rounded-xl border border-[#D3E3FD] bg-white/75 px-3 py-2 text-xs text-[#444746]"
+                    >
                       <span className="font-medium text-[#0B57D0]">
                         Next step:{" "}
                       </span>
@@ -783,6 +926,7 @@ export function SenderDashboard() {
                         id="shareable-offer-url"
                         type="text"
                         readOnly
+                        dir="ltr"
                         value={fullShareUrl}
                         onFocus={(e) => e.currentTarget.select()}
                         className="w-full min-w-0 bg-transparent text-[13px] font-normal text-[#1F1F1F] focus:outline-none"
@@ -804,7 +948,7 @@ export function SenderDashboard() {
                       {copied ? (
                         <>
                           <Check className="h-4 w-4" aria-hidden="true" />
-                          <span>Copied link</span>
+                          <span>{t.copiedLink}</span>
                         </>
                       ) : (
                         <>
@@ -812,7 +956,7 @@ export function SenderDashboard() {
                             className="h-4 w-4"
                             aria-hidden="true"
                           />
-                          <span>Copy Link</span>
+                          <span>{t.copyLink}</span>
                         </>
                       )}
                     </button>
@@ -823,7 +967,7 @@ export function SenderDashboard() {
                       rel="noopener noreferrer"
                       className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#D3E3FD] px-5 text-sm font-medium text-[#041E49] transition-colors hover:bg-[#C2D7FC] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none"
                     >
-                      <span>Preview as Customer</span>
+                      <span>{t.previewAsCustomer}</span>
                       <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                     </a>
 
@@ -837,7 +981,7 @@ export function SenderDashboard() {
                         className="h-4 w-4 text-[#137333]"
                         aria-hidden="true"
                       />
-                      <span>Share on WhatsApp</span>
+                      <span>{t.shareOnWhatsApp}</span>
                     </a>
                   </div>
 
@@ -849,26 +993,75 @@ export function SenderDashboard() {
                       className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
                     >
                       <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Read full offer</span>
+                      <span>{t.readFullOffer}</span>
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       <button
                         type="button"
                         onClick={handleEditCurrentOffer}
                         className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
                       >
                         <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Edit &amp; Republish</span>
+                        <span>{t.editAndRepublish}</span>
                       </button>
                       <button
                         type="button"
                         onClick={handleCreateAnother}
                         className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
                       >
-                        <span>Create Another</span>
+                        <span>{t.createAnother}</span>
                       </button>
                     </div>
+                  </div>
+
+                  {/* GDPR / DPDP Permanent Data Deletion */}
+                  <div className="mt-3 border-t border-[#E5EAF3] pt-3">
+                    {confirmingDelete ? (
+                      <div className="animate-fade-in-up rounded-2xl border border-[#F2B8B5] bg-[#FCE8E6] p-3">
+                        <p className="text-xs font-medium text-[#B3261E]">
+                          {t.confirmDeletePrompt}
+                        </p>
+                        <div className="mt-2.5 flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => void handleDeleteOfferAndData()}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#B3261E] px-3.5 text-xs font-medium text-white hover:bg-[#8C1D18] disabled:opacity-60"
+                          >
+                            {isDeleting ? (
+                              <Loader2
+                                className="h-3.5 w-3.5 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Trash2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>{t.confirmDeleteButton}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmingDelete(false)}
+                            className="inline-flex h-8 items-center rounded-full border border-[#F2B8B5] bg-white px-3.5 text-xs font-medium text-[#444746] hover:bg-[#F8FAFE]"
+                          >
+                            {t.cancel}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#B3261E] transition-colors hover:bg-[#FCE8E6]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t.deleteOfferData}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -881,11 +1074,11 @@ export function SenderDashboard() {
                   <div>
                     <div className="flex items-center gap-2.5">
                       <h2 className="font-display text-[19px] font-medium text-[#1F1F1F]">
-                        Live Customer Activity
+                        {t.liveCustomerActivity}
                       </h2>
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EA] px-2.5 py-0.5 text-xs font-medium text-[#137333]">
                         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#137333]" />
-                        Live
+                        {t.liveBadge}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[#5F6368]">
@@ -909,7 +1102,7 @@ export function SenderDashboard() {
                       }`}
                       aria-hidden="true"
                     />
-                    <span>Refresh</span>
+                    <span>{t.refresh}</span>
                   </button>
                 </div>
 
@@ -924,7 +1117,7 @@ export function SenderDashboard() {
                     className="rounded-2xl border border-[#CEEAD6] bg-[#E6F4EA]/75 px-3 py-3 text-left transition-colors hover:bg-[#E6F4EA]"
                   >
                     <p className="text-[11px] font-medium text-[#137333]">
-                      Accepted
+                      {t.kpiAccepted}
                     </p>
                     <p className="font-display mt-0.5 text-2xl font-semibold text-[#0D5B27]">
                       {acceptedCount}
@@ -940,7 +1133,7 @@ export function SenderDashboard() {
                     className="rounded-2xl border border-[#D3E3FD] bg-[#E8F0FE]/85 px-3 py-3 text-left transition-colors hover:bg-[#E8F0FE]"
                   >
                     <p className="text-[11px] font-medium text-[#0B57D0]">
-                      Callbacks
+                      {t.kpiCallbacks}
                     </p>
                     <p className="font-display mt-0.5 text-2xl font-semibold text-[#041E49]">
                       {callbackCount}
@@ -956,7 +1149,7 @@ export function SenderDashboard() {
                     className="rounded-2xl border border-[#FDE293] bg-[#FEF7E0]/90 px-3 py-3 text-left transition-colors hover:bg-[#FEF7E0]"
                   >
                     <p className="text-[11px] font-medium text-[#B06000]">
-                      Open Gaps
+                      {t.kpiOpenGaps}
                     </p>
                     <p className="font-display mt-0.5 text-2xl font-semibold text-[#7A4100]">
                       {openGapCount}
@@ -985,10 +1178,13 @@ export function SenderDashboard() {
                     }`}
                   >
                     <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Follow-Ups ({responses.length})</span>
-                    {pendingFollowUpCount > 0 && activityTab !== "followups" && (
-                      <span className="h-2 w-2 rounded-full bg-[#137333]" />
-                    )}
+                    <span>
+                      {t.followUpsTab} ({responses.length})
+                    </span>
+                    {pendingFollowUpCount > 0 &&
+                      activityTab !== "followups" && (
+                        <span className="h-2 w-2 rounded-full bg-[#137333]" />
+                      )}
                   </button>
 
                   <button
@@ -1006,7 +1202,9 @@ export function SenderDashboard() {
                     }`}
                   >
                     <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Live Gap List ({gaps.length})</span>
+                    <span>
+                      {t.liveGapListTab} ({gaps.length})
+                    </span>
                     {openGapCount > 0 && activityTab !== "gaps" && (
                       <span className="h-2 w-2 rounded-full bg-[#B06000]" />
                     )}
@@ -1032,13 +1230,10 @@ export function SenderDashboard() {
                       <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[#5F6368]">
                         Once a customer finishes asking questions and clicks{" "}
                         <span className="font-medium text-[#1F1F1F]">
-                          Accept Offer &amp; Proceed
-                        </span>{" "}
-                        or{" "}
-                        <span className="font-medium text-[#1F1F1F]">
-                          Request a Callback
+                          Ready to Proceed
                         </span>
-                        , their confirmation and Reference ID appear here live.
+                        , their acceptance or callback request and Reference ID
+                        appear here live.
                       </p>
                       <a
                         href={sharePath}
@@ -1046,7 +1241,7 @@ export function SenderDashboard() {
                         rel="noopener noreferrer"
                         className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full border border-[#DCE3F0] bg-white px-4 text-xs font-medium text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
                       >
-                        <span>Preview Customer Flow</span>
+                        <span>{t.previewAsCustomer}</span>
                         <ArrowUpRight
                           className="h-3.5 w-3.5"
                           aria-hidden="true"
@@ -1060,13 +1255,16 @@ export function SenderDashboard() {
                         const isUpdating = Boolean(
                           togglingResponseIds[resp.id]
                         );
-                        const phoneDigits = extractPhoneDigits(
+                        const phoneDigits = extractWhatsAppDigits(
                           resp.customer_contact
                         );
+                        const hasEmail = isEmailContact(resp.customer_contact);
+                        const replyText = `Hi ${resp.customer_name}, thanks for your ${isAccepted ? "offer acceptance" : "callback request"} for "${activeOffer.title}" from ${activeOffer.business_name} (Ref: ${resp.reference_code}). How can we help you complete the next step?`;
                         const customerWaHref = phoneDigits
-                          ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(
-                              `Hi ${resp.customer_name}, thanks for your ${isAccepted ? "offer acceptance" : "callback request"} for "${activeOffer.title}" from ${activeOffer.business_name} (Ref: ${resp.reference_code}). How can we help you complete the next step?`
-                            )}`
+                          ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(replyText)}`
+                          : null;
+                        const customerEmailHref = hasEmail
+                          ? `mailto:${encodeURIComponent(resp.customer_contact.trim())}?subject=${encodeURIComponent(`Re: ${activeOffer.title} (Ref ${resp.reference_code})`)}&body=${encodeURIComponent(replyText)}`
                           : null;
 
                         return (
@@ -1089,7 +1287,7 @@ export function SenderDashboard() {
                                         className="h-3 w-3"
                                         aria-hidden="true"
                                       />
-                                      Offer Accepted
+                                      {t.offerAccepted}
                                     </span>
                                   ) : (
                                     <span className="inline-flex items-center gap-1 rounded-full bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0B57D0]">
@@ -1097,7 +1295,7 @@ export function SenderDashboard() {
                                         className="h-3 w-3"
                                         aria-hidden="true"
                                       />
-                                      Callback Requested
+                                      {t.callbackRequestedBadge}
                                     </span>
                                   )}
 
@@ -1127,6 +1325,7 @@ export function SenderDashboard() {
 
                               <div>
                                 <p
+                                  dir="auto"
                                   className={`text-[15px] font-medium ${
                                     resp.followed_up
                                       ? "text-[#5F6368]"
@@ -1135,11 +1334,17 @@ export function SenderDashboard() {
                                 >
                                   {resp.customer_name}
                                 </p>
-                                <p className="mt-0.5 text-xs font-medium text-[#444746]">
+                                <p
+                                  dir="auto"
+                                  className="mt-0.5 text-xs font-medium text-[#444746]"
+                                >
                                   {resp.customer_contact}
                                 </p>
                                 {resp.note && (
-                                  <p className="mt-2 rounded-xl bg-[#F8FAFE] px-3 py-2 text-xs leading-relaxed text-[#444746] ring-1 ring-[#E5EAF3]">
+                                  <p
+                                    dir="auto"
+                                    className="mt-2 rounded-xl bg-[#F8FAFE] px-3 py-2 text-xs leading-relaxed text-[#444746] ring-1 ring-[#E5EAF3]"
+                                  >
                                     &ldquo;{resp.note}&rdquo;
                                   </p>
                                 )}
@@ -1158,6 +1363,19 @@ export function SenderDashboard() {
                                       aria-hidden="true"
                                     />
                                     <span>WhatsApp Customer</span>
+                                  </a>
+                                )}
+
+                                {customerEmailHref && (
+                                  <a
+                                    href={customerEmailHref}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#E8F0FE] px-3.5 text-xs font-medium text-[#0B57D0] transition-colors hover:bg-[#D3E3FD]"
+                                  >
+                                    <Mail
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Email Customer</span>
                                   </a>
                                 )}
 
@@ -1264,11 +1482,8 @@ export function SenderDashboard() {
                             </h3>
                             <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[#5F6368]">
                               Whenever a customer asks something your offer
-                              doesn&apos;t cover (such as{" "}
-                              <span className="font-medium text-[#1F1F1F]">
-                                &ldquo;Can someone else use this seat?&rdquo;
-                              </span>
-                              ), it is logged here automatically.
+                              doesn&apos;t cover, Show Me responds honestly and
+                              logs the question here automatically.
                             </p>
                             <a
                               href={sharePath}
@@ -1276,7 +1491,7 @@ export function SenderDashboard() {
                               rel="noopener noreferrer"
                               className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full border border-[#DCE3F0] bg-white px-4 text-xs font-medium text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
                             >
-                              <span>Open Customer View</span>
+                              <span>{t.previewAsCustomer}</span>
                               <ArrowUpRight
                                 className="h-3.5 w-3.5"
                                 aria-hidden="true"
@@ -1357,6 +1572,7 @@ export function SenderDashboard() {
                                   </div>
 
                                   <p
+                                    dir="auto"
                                     className={`mt-2.5 text-[15px] leading-relaxed ${
                                       gap.resolved
                                         ? "text-[#5F6368] line-through"
@@ -1416,12 +1632,9 @@ export function SenderDashboard() {
             <div className="flex flex-col gap-3 border-b border-[#E5EAF3] pb-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-display text-[19px] font-medium text-[#1F1F1F]">
-                  New offer document
+                  {t.newOfferDoc}
                 </h2>
-                <p className="mt-0.5 text-sm text-[#5F6368]">
-                  Paste text, upload a PDF/Word file, draft with AI, or try the
-                  BrightMinds Academy demo.
-                </p>
+                <p className="mt-0.5 text-sm text-[#5F6368]">{t.newOfferSub}</p>
               </div>
 
               {/* Single unmistakable 1-click M3 Filled Tonal Demo CTA (pinned across all modes) */}
@@ -1431,25 +1644,55 @@ export function SenderDashboard() {
                 disabled={isDemoLoading || isSubmitting}
                 className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-[#D3E3FD] px-5 text-sm font-medium text-[#041E49] transition-colors hover:bg-[#C2D7FC] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isDemoLoading ? (
+                {isDemoLoading && !loadingPresetId ? (
                   <>
                     <Loader2
                       className="h-4 w-4 animate-spin"
                       aria-hidden="true"
                     />
-                    <span>Loading Demo...</span>
+                    <span>{t.loadingDemo}</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" aria-hidden="true" />
-                    <span>Load Demo Offer</span>
+                    <span>{t.loadDemoOffer}</span>
                   </>
                 )}
               </button>
             </div>
 
+            {/* Global Sample Presets Bar */}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[#5F6368]">
+                {t.trySamplePresets}
+              </span>
+              {GLOBAL_DEMO_PRESETS.map((preset) => {
+                const isThisLoading = loadingPresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isDemoLoading || isSubmitting}
+                    onClick={() => void handleLoadPreset(preset)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-1 text-xs font-medium text-[#1F1F1F] transition-colors hover:border-[#B6CDF8] hover:bg-[#E8F0FE] hover:text-[#041E49] disabled:opacity-50"
+                  >
+                    {isThisLoading && (
+                      <Loader2
+                        className="h-3 w-3 animate-spin text-[#0B57D0]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{preset.business_name}</span>
+                    <span className="text-[11px] text-[#5F6368]">
+                      ({preset.badge})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* M3 Segmented Mode Tabs */}
-            <div className="mt-5">
+            <div className="mt-4">
               <div
                 className="inline-flex w-full items-center gap-1 rounded-full bg-[#EAF0FA] p-1 sm:w-auto"
                 role="tablist"
@@ -1457,9 +1700,9 @@ export function SenderDashboard() {
               >
                 {(
                   [
-                    { id: "paste", label: "Paste Text", icon: FileText },
-                    { id: "upload", label: "Upload File", icon: Upload },
-                    { id: "draft", label: "Draft with AI", icon: Sparkles },
+                    { id: "paste", label: t.tabPaste, icon: FileText },
+                    { id: "upload", label: t.tabUpload, icon: Upload },
+                    { id: "draft", label: t.tabDraft, icon: Sparkles },
                   ] as const
                 ).map((tab) => {
                   const Icon = tab.icon;
@@ -1531,14 +1774,15 @@ export function SenderDashboard() {
                       htmlFor="business-name"
                       className="block text-[13px] font-medium text-[#444746]"
                     >
-                      Business Name
+                      {t.businessName}
                     </label>
                     <input
                       id="business-name"
                       type="text"
+                      dir="auto"
                       value={businessName}
                       onChange={(e) => setBusinessName(e.target.value)}
-                      placeholder="e.g., BrightMinds Academy"
+                      placeholder="e.g., NorthStar Studio or BrightMinds Academy"
                       maxLength={120}
                       className="mt-1.5 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3.5 py-2.5 text-[15px] text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                     />
@@ -1549,14 +1793,15 @@ export function SenderDashboard() {
                       htmlFor="offer-title"
                       className="block text-[13px] font-medium text-[#444746]"
                     >
-                      Offer Title
+                      {t.offerTitle}
                     </label>
                     <input
                       id="offer-title"
                       type="text"
+                      dir="auto"
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      placeholder="e.g., Spring Term Coding Bootcamp — Fee Letter"
+                      placeholder="e.g., Website Redesign Proposal or Treatment Quote"
                       maxLength={160}
                       className="mt-1.5 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3.5 py-2.5 text-[15px] text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                     />
@@ -1569,7 +1814,7 @@ export function SenderDashboard() {
                       htmlFor="offer-content"
                       className="block text-[13px] font-medium text-[#444746]"
                     >
-                      Offer Text <span className="text-[#0B57D0]">*</span>
+                      {t.offerText} <span className="text-[#0B57D0]">*</span>
                     </label>
                     <span className="text-xs text-[#5F6368]">
                       {content.length.toLocaleString()} / 50,000
@@ -1577,17 +1822,18 @@ export function SenderDashboard() {
                   </div>
                   <textarea
                     id="offer-content"
+                    dir="auto"
                     rows={10}
                     required
                     value={content}
                     onChange={(e) => setContent(e.target.value)}
-                    placeholder="Paste your fee letter, service estimate, medical package, refund terms, schedule, or rate card here..."
+                    placeholder="Paste your proposal, fee letter, service estimate, treatment quote, refund policy, or rate card in any language..."
                     maxLength={50000}
                     className="mt-1.5 w-full resize-y rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-4 py-3 text-[15px] leading-relaxed text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                   />
                 </div>
 
-                {/* Collapsible Follow-up & Next Step Details (Optional) */}
+                {/* Collapsible Follow-up, Next Step & Expiration Details (Optional) */}
                 <div className="overflow-hidden rounded-2xl border border-[#DCE3F0] bg-[#F8FAFE]">
                   <button
                     type="button"
@@ -1602,7 +1848,7 @@ export function SenderDashboard() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-[13px] font-medium text-[#1F1F1F]">
-                            Follow-up &amp; Next Step Details (Optional)
+                            {t.followUpDetailsTitle}
                           </span>
                           {configuredFollowUpFieldsCount > 0 && (
                             <span className="rounded-full bg-[#E6F4EA] px-2 py-0.5 text-[10px] font-medium text-[#137333]">
@@ -1611,8 +1857,7 @@ export function SenderDashboard() {
                           )}
                         </div>
                         <p className="truncate text-xs text-[#5F6368]">
-                          WhatsApp, email, payment/booking link &amp; customer
-                          next step
+                          {t.followUpDetailsSub}
                         </p>
                       </div>
                     </div>
@@ -1631,17 +1876,34 @@ export function SenderDashboard() {
                           htmlFor="contact-whatsapp"
                           className="block text-xs font-medium text-[#444746]"
                         >
-                          WhatsApp Number
+                          Phone / WhatsApp Number
                         </label>
-                        <input
-                          id="contact-whatsapp"
-                          type="text"
-                          value={contactWhatsapp}
-                          onChange={(e) => setContactWhatsapp(e.target.value)}
-                          placeholder="e.g., +919876543210"
-                          maxLength={40}
-                          className="mt-1 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
-                        />
+                        <div className="mt-1 flex items-stretch gap-2">
+                          <select
+                            value={contactDialCode}
+                            onChange={(e) => setContactDialCode(e.target.value)}
+                            aria-label="Business country dial code"
+                            className="w-[104px] shrink-0 rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-2 py-2 text-xs font-medium text-[#1F1F1F] focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
+                          >
+                            {GLOBAL_DIAL_CODES.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            id="contact-whatsapp"
+                            type="text"
+                            dir="ltr"
+                            value={contactWhatsappLocal}
+                            onChange={(e) =>
+                              setContactWhatsappLocal(e.target.value)
+                            }
+                            placeholder="415 555 0192"
+                            maxLength={40}
+                            className="w-full min-w-0 rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
+                          />
+                        </div>
                       </div>
 
                       <div>
@@ -1654,9 +1916,10 @@ export function SenderDashboard() {
                         <input
                           id="contact-email"
                           type="email"
+                          dir="ltr"
                           value={contactEmail}
                           onChange={(e) => setContactEmail(e.target.value)}
-                          placeholder="e.g., admissions@brightminds.in"
+                          placeholder="e.g., hello@northstardesign.co"
                           maxLength={120}
                           className="mt-1 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                         />
@@ -1672,9 +1935,10 @@ export function SenderDashboard() {
                         <input
                           id="next-step-url"
                           type="url"
+                          dir="ltr"
                           value={nextStepUrl}
                           onChange={(e) => setNextStepUrl(e.target.value)}
-                          placeholder="https://rzp.io/l/... or booking URL"
+                          placeholder="https://buy.stripe.com/... or Calendly URL"
                           maxLength={500}
                           className="mt-1 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                         />
@@ -1690,12 +1954,37 @@ export function SenderDashboard() {
                         <input
                           id="next-step-label"
                           type="text"
+                          dir="auto"
                           value={nextStepLabel}
                           onChange={(e) => setNextStepLabel(e.target.value)}
-                          placeholder="e.g., Confirm enrollment & receive UPI deposit instructions"
+                          placeholder="e.g., Approve scope to receive kickoff deposit link"
                           maxLength={160}
                           className="mt-1 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-2 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                         />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label
+                          htmlFor="link-expiration"
+                          className="block text-xs font-medium text-[#444746]"
+                        >
+                          {t.linkExpiration}
+                        </label>
+                        <select
+                          id="link-expiration"
+                          value={expirationOption}
+                          onChange={(e) =>
+                            setExpirationOption(
+                              e.target.value as ExpirationOption
+                            )
+                          }
+                          className="mt-1 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3 py-2 text-sm text-[#1F1F1F] focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none sm:max-w-xs"
+                        >
+                          <option value="none">{t.expNever}</option>
+                          <option value="7">{t.exp7Days}</option>
+                          <option value="30">{t.exp30Days}</option>
+                          <option value="90">{t.exp90Days}</option>
+                        </select>
                       </div>
                     </div>
                   )}
@@ -1726,12 +2015,12 @@ export function SenderDashboard() {
                           className="h-4 w-4 animate-spin"
                           aria-hidden="true"
                         />
-                        <span>Creating Link...</span>
+                        <span>{t.creatingLink}</span>
                       </>
                     ) : (
                       <>
                         <Link2 className="h-4 w-4" aria-hidden="true" />
-                        <span>Create Shareable Link</span>
+                        <span>{t.createShareableLink}</span>
                       </>
                     )}
                   </button>

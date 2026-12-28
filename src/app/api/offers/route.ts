@@ -135,6 +135,25 @@ export async function POST(request: Request) {
     );
   }
 
+  let expiresInDays: number | undefined;
+  if (body.expires_in_days !== undefined && body.expires_in_days !== null) {
+    if (
+      typeof body.expires_in_days !== "number" ||
+      !Number.isInteger(body.expires_in_days) ||
+      body.expires_in_days < 1 ||
+      body.expires_in_days > 365
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "'expires_in_days' must be null or an integer between 1 and 365.",
+        },
+        { status: 400 }
+      );
+    }
+    expiresInDays = body.expires_in_days;
+  }
+
   const title =
     typeof body.title === "string" && body.title.trim().length > 0
       ? body.title.trim()
@@ -150,6 +169,9 @@ export async function POST(request: Request) {
       title,
       business_name: businessName,
       content: body.content,
+      ...(expiresInDays !== undefined
+        ? { expires_in_days: expiresInDays }
+        : {}),
       ...(whatsappRes.value ? { contact_whatsapp: whatsappRes.value } : {}),
       ...(emailRes.value ? { contact_email: emailRes.value } : {}),
       ...(nextStepUrlRes.value ? { next_step_url: nextStepUrlRes.value } : {}),

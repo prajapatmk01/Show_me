@@ -1,5 +1,9 @@
+"use client";
+
 import Link from "next/link";
+import { Globe } from "lucide-react";
 import type { ReactNode } from "react";
+import { LOCALE_OPTIONS, useLocale, type Locale } from "@/lib/i18n";
 
 interface BrandHeaderProps {
   rightSlot?: ReactNode;
@@ -62,13 +66,15 @@ export function BrandHeader({
   showDashboardLink = false,
   compact = false,
 }: BrandHeaderProps) {
+  const { locale, setLocale, t } = useLocale();
+
   return (
     <header className="sticky top-0 z-30 border-b border-[#DCE3F0]/90 bg-white/85 shadow-[0_1px_12px_-4px_rgba(15,23,42,0.08)] backdrop-blur-xl">
       {/* Razor-thin 3px Google 4-color gradient accent strip */}
       <div className="google-accent-bar h-[3px] w-full" aria-hidden="true" />
 
       <div
-        className={`mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 ${
+        className={`mx-auto flex w-full max-w-5xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6 ${
           compact ? "h-14" : "h-16"
         }`}
       >
@@ -82,19 +88,39 @@ export function BrandHeader({
               Show Me
             </span>
             <span className="hidden rounded-full border border-[#D3E3FD] bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0B57D0] sm:inline-flex">
-              AI Offer Studio
+              {t.brandBadge}
             </span>
           </div>
         </Link>
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* Compact M3 UI Language Switcher Pill */}
+          <div className="relative inline-flex h-9 items-center rounded-full border border-[#DCE3F0] bg-[#F8FAFE] px-2.5 transition-colors hover:border-[#B6CDF8] hover:bg-[#E8F0FE]/60">
+            <Globe
+              className="pointer-events-none h-3.5 w-3.5 shrink-0 text-[#0B57D0]"
+              aria-hidden="true"
+            />
+            <select
+              value={locale}
+              onChange={(event) => setLocale(event.target.value as Locale)}
+              aria-label="Interface language"
+              className="cursor-pointer bg-transparent py-1 pr-1 pl-1.5 text-xs font-medium text-[#1F1F1F] focus:outline-none"
+            >
+              {LOCALE_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {rightSlot}
           {showDashboardLink && (
             <Link
               href="/"
-              className="inline-flex h-9 items-center rounded-full border border-[#DCE3F0] bg-white px-4 text-sm font-medium text-[#1F1F1F] transition-colors hover:border-[#C2D7FC] hover:bg-[#F0F4F9] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none"
+              className="inline-flex h-9 items-center rounded-full border border-[#DCE3F0] bg-white px-3.5 text-xs font-medium text-[#1F1F1F] transition-colors hover:border-[#C2D7FC] hover:bg-[#F0F4F9] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none sm:px-4 sm:text-sm"
             >
-              For Businesses
+              {t.forBusinesses}
             </Link>
           )}
         </div>

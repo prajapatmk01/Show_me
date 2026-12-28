@@ -9,12 +9,19 @@ import {
   ClipboardCopy,
   ExternalLink,
   Loader2,
+  Lock,
   Mail,
   MessageCircle,
   PhoneCall,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { useLocale } from "@/lib/i18n";
+import {
+  extractWhatsAppDigits,
+  formatE164,
+  GLOBAL_DIAL_CODES,
+} from "@/lib/phone";
 import type {
   CreateCustomerResponseRequest,
   CustomerResponse,
@@ -36,14 +43,6 @@ interface RespondApiSuccess {
 
 interface ApiErrorPayload {
   error?: string;
-}
-
-function extractWhatsAppDigits(raw?: string): string | null {
-  if (!raw) {
-    return null;
-  }
-  const digits = raw.replace(/\D/g, "");
-  return digits.length >= 7 ? digits : null;
 }
 
 function formatReceiptTime(iso: string): string {
@@ -94,9 +93,11 @@ export function OfferFollowUpCard({
   savedResponse,
   onResponseSaved,
 }: OfferFollowUpCardProps) {
+  const { t } = useLocale();
   const [selectedAction, setSelectedAction] =
     useState<CustomerResponseAction>("accepted");
   const [customerName, setCustomerName] = useState("");
+  const [dialCode, setDialCode] = useState("+1");
   const [customerContact, setCustomerContact] = useState("");
   const [note, setNote] = useState("");
 
@@ -144,15 +145,15 @@ export function OfferFollowUpCard({
     event.preventDefault();
 
     const trimmedName = customerName.trim();
-    const trimmedContact = customerContact.trim();
+    const formattedContact = formatE164(dialCode, customerContact);
     const trimmedNote = note.trim();
 
     if (!trimmedName) {
       setError("Please enter your name.");
       return;
     }
-    if (trimmedContact.length < 3) {
-      setError("Please enter a valid WhatsApp number, phone, or email.");
+    if (formattedContact.length < 3) {
+      setError("Please enter a valid phone/WhatsApp number or email.");
       return;
     }
 
@@ -162,7 +163,7 @@ export function OfferFollowUpCard({
     const payload: CreateCustomerResponseRequest = {
       action: selectedAction,
       customer_name: trimmedName,
-      customer_contact: trimmedContact,
+      customer_contact: formattedContact,
       ...(trimmedNote ? { note: trimmedNote } : {}),
     };
 
@@ -208,15 +209,20 @@ export function OfferFollowUpCard({
   const isAcceptedReceipt = savedResponse?.action === "accepted";
 
   const businessDigits = extractWhatsAppDigits(offer.contact_whatsapp);
-  const whatsappMessage = savedResponse
+  const confirmationMessage = savedResponse
     ? isAcceptedReceipt
       ? `Hi ${offer.business_name}, I have accepted your offer "${offer.title}".\nName: ${savedResponse.customer_name}\nContact: ${savedResponse.customer_contact}\nReference ID: ${savedResponse.reference_code}${savedResponse.note ? `\nNote: ${savedResponse.note}` : ""}`
       : `Hi ${offer.business_name}, I requested a callback regarding "${offer.title}".\nName: ${savedResponse.customer_name}\nContact: ${savedResponse.customer_contact}\nReference ID: ${savedResponse.reference_code}${savedResponse.note ? `\nNote: ${savedResponse.note}` : ""}`
     : "";
 
   const whatsappHref = businessDigits
-    ? `https://wa.me/${businessDigits}?text=${encodeURIComponent(whatsappMessage)}`
-    : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
+    ? `https://wa.me/${businessDigits}?text=${encodeURIComponent(confirmationMessage)}`
+    : `https://wa.me/?text=${encodeURIComponent(confirmationMessage)}`;
+
+  const emailSubject = savedResponse
+    ? `${isAcceptedReceipt ? "Offer Accepted" : "Callback Request"}: ${offer.title} (Ref ${savedResponse.reference_code})`
+    : "";
+  const emailHref = `mailto:${encodeURIComponent(offer.contact_email?.trim() || "")}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(confirmationMessage)}`;
 
   const receiptSummaryText = savedResponse
     ? [
@@ -282,15 +288,15 @@ export function OfferFollowUpCard({
                 </span>
                 <div>
                   <p className="text-xs font-medium text-white/80">
-                    Verified Confirmation Receipt
+                    {t.verifiedReceipt}
                   </p>
                   <h2
                     id="followup-sheet-title"
                     className="font-display mt-0.5 text-lg font-medium"
                   >
                     {isAcceptedReceipt
-                      ? "Offer Accepted"
-                      : "Callback Requested"}
+                      ? t.offerAccepted
+                      : t.callbackRequestedBadge}
                   </h2>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span className="rounded-full border border-white/25 bg-white/15 px-3 py-0.5 font-mono text-xs font-semibold tracking-wider text-white">
@@ -320,15 +326,15 @@ export function OfferFollowUpCard({
             <div className="min-w-0">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B57D0]">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{offer.business_name}</span>
+                <span dir="auto">{offer.business_name}</span>
               </span>
               <h2
                 id="followup-sheet-title"
                 className="font-display mt-0.5 text-lg font-medium text-[#1F1F1F]"
               >
-                Take the next step
+                {t.takeNextStep}
               </h2>
-              <p className="mt-0.5 truncate text-xs text-[#5F6368]">
+              <p dir="auto" className="mt-0.5 truncate text-xs text-[#5F6368]">
                 {offer.title}
               </p>
             </div>
@@ -355,10 +361,10 @@ export function OfferFollowUpCard({
                   <p className="text-[11px] font-medium tracking-wide text-[#5F6368] uppercase">
                     Submitted by
                   </p>
-                  <p className="mt-0.5 font-medium text-[#1F1F1F]">
+                  <p dir="auto" className="mt-0.5 font-medium text-[#1F1F1F]">
                     {savedResponse.customer_name}
                   </p>
-                  <p className="text-xs text-[#444746]">
+                  <p dir="auto" className="text-xs text-[#444746]">
                     {savedResponse.customer_contact}
                   </p>
                 </div>
@@ -366,10 +372,10 @@ export function OfferFollowUpCard({
                   <p className="text-[11px] font-medium tracking-wide text-[#5F6368] uppercase">
                     Sent to
                   </p>
-                  <p className="mt-0.5 font-medium text-[#1F1F1F]">
+                  <p dir="auto" className="mt-0.5 font-medium text-[#1F1F1F]">
                     {offer.business_name}
                   </p>
-                  <p className="truncate text-xs text-[#444746]">
+                  <p dir="auto" className="truncate text-xs text-[#444746]">
                     {offer.title}
                   </p>
                 </div>
@@ -378,7 +384,10 @@ export function OfferFollowUpCard({
                     <p className="text-[11px] font-medium tracking-wide text-[#5F6368] uppercase">
                       Your Note
                     </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-[#1F1F1F]">
+                    <p
+                      dir="auto"
+                      className="mt-0.5 text-xs leading-relaxed text-[#1F1F1F]"
+                    >
                       {savedResponse.note}
                     </p>
                   </div>
@@ -413,7 +422,7 @@ export function OfferFollowUpCard({
                         className="mt-0.5 h-4 w-4 shrink-0 text-[#0B57D0]"
                         aria-hidden="true"
                       />
-                      <span>{offer.next_step_label}</span>
+                      <span dir="auto">{offer.next_step_label}</span>
                     </li>
                   )}
 
@@ -434,7 +443,7 @@ export function OfferFollowUpCard({
                 </ul>
               </div>
 
-              {/* Primary Receipt Actions */}
+              {/* Multi-Channel Confirmation Actions: Payment/Booking URL + WhatsApp + Email + Copy */}
               <div className="flex flex-col gap-2.5 pt-1">
                 {offer.next_step_url && (
                   <a
@@ -459,7 +468,15 @@ export function OfferFollowUpCard({
                   }`}
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>Send Confirmation on WhatsApp</span>
+                  <span>{t.sendWhatsAppConfirmation}</span>
+                </a>
+
+                <a
+                  href={emailHref}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#E8F0FE] px-5 text-sm font-medium text-[#0B57D0] transition-colors hover:bg-[#D3E3FD]"
+                >
+                  <Mail className="h-4 w-4" aria-hidden="true" />
+                  <span>{t.emailConfirmation}</span>
                 </a>
 
                 <button
@@ -473,12 +490,12 @@ export function OfferFollowUpCard({
                         className="h-4 w-4 text-[#137333]"
                         aria-hidden="true"
                       />
-                      <span className="text-[#137333]">Receipt Copied!</span>
+                      <span className="text-[#137333]">{t.receiptCopied}</span>
                     </>
                   ) : (
                     <>
                       <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
-                      <span>Copy Receipt Summary</span>
+                      <span>{t.copyReceiptSummary}</span>
                     </>
                   )}
                 </button>
@@ -502,7 +519,10 @@ export function OfferFollowUpCard({
               className="space-y-5"
             >
               {offer.next_step_label && (
-                <div className="rounded-2xl border border-[#D3E3FD] bg-[#E8F0FE] px-4 py-3 text-[13px] leading-relaxed text-[#041E49]">
+                <div
+                  dir="auto"
+                  className="rounded-2xl border border-[#D3E3FD] bg-[#E8F0FE] px-4 py-3 text-[13px] leading-relaxed text-[#041E49]"
+                >
                   <span className="font-medium text-[#0B57D0]">
                     Next step:{" "}
                   </span>
@@ -536,7 +556,7 @@ export function OfferFollowUpCard({
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-medium">
-                        Accept Offer &amp; Proceed
+                        {t.acceptOfferProceed}
                       </p>
                       <p className="text-[11px] opacity-80">
                         Confirm &amp; get Reference ID
@@ -563,7 +583,9 @@ export function OfferFollowUpCard({
                       aria-hidden="true"
                     />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium">Request a Callback</p>
+                      <p className="text-sm font-medium">
+                        {t.requestCallback}
+                      </p>
                       <p className="text-[11px] opacity-80">
                         Speak with the business
                       </p>
@@ -583,12 +605,13 @@ export function OfferFollowUpCard({
                   <input
                     id="followup-name"
                     type="text"
+                    dir="auto"
                     required
                     disabled={isSubmitting}
                     maxLength={100}
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g., Priya Sharma"
+                    placeholder="e.g., Alex Rivera"
                     className="mt-1.5 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3.5 py-2.5 text-[15px] text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                   />
                 </div>
@@ -598,20 +621,36 @@ export function OfferFollowUpCard({
                     htmlFor="followup-contact"
                     className="block text-xs font-medium text-[#444746]"
                   >
-                    WhatsApp / Phone Number{" "}
+                    Phone / WhatsApp or Email{" "}
                     <span className="text-[#0B57D0]">*</span>
                   </label>
-                  <input
-                    id="followup-contact"
-                    type="text"
-                    required
-                    disabled={isSubmitting}
-                    maxLength={100}
-                    value={customerContact}
-                    onChange={(e) => setCustomerContact(e.target.value)}
-                    placeholder="e.g., +91 98765 43210"
-                    className="mt-1.5 w-full rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3.5 py-2.5 text-[15px] text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
-                  />
+                  <div className="mt-1.5 flex items-stretch gap-2">
+                    <select
+                      value={dialCode}
+                      onChange={(e) => setDialCode(e.target.value)}
+                      disabled={isSubmitting}
+                      aria-label="Country dial code"
+                      className="w-[106px] shrink-0 rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-2.5 py-2.5 text-xs font-medium text-[#1F1F1F] focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
+                    >
+                      {GLOBAL_DIAL_CODES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      id="followup-contact"
+                      type="text"
+                      dir="auto"
+                      required
+                      disabled={isSubmitting}
+                      maxLength={100}
+                      value={customerContact}
+                      onChange={(e) => setCustomerContact(e.target.value)}
+                      placeholder="415 555 0192 or alex@example.com"
+                      className="w-full min-w-0 rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3.5 py-2.5 text-[15px] text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -626,6 +665,7 @@ export function OfferFollowUpCard({
                   </label>
                   <textarea
                     id="followup-note"
+                    dir="auto"
                     rows={3}
                     disabled={isSubmitting}
                     maxLength={500}
@@ -633,8 +673,8 @@ export function OfferFollowUpCard({
                     onChange={(e) => setNote(e.target.value)}
                     placeholder={
                       selectedAction === "accepted"
-                        ? "e.g., Ready to pay enrollment deposit today via UPI"
-                        : "e.g., Please call me between 5:00 PM and 7:00 PM IST"
+                        ? "e.g., Ready to proceed with the initial deposit today"
+                        : "e.g., Please call or email between 2:00 PM and 5:00 PM"
                     }
                     className="mt-1.5 w-full resize-none rounded-xl border border-[#DCE3F0] bg-[#F8FAFE] px-3.5 py-2.5 text-sm text-[#1F1F1F] placeholder:text-[#5F6368]/70 transition-colors focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/20 focus:outline-none"
                   />
@@ -653,6 +693,15 @@ export function OfferFollowUpCard({
                   <span>{error}</span>
                 </div>
               )}
+
+              {/* Privacy & Data Transparency Notice */}
+              <p className="flex items-center gap-1.5 text-[11px] text-[#5F6368]">
+                <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>
+                  {t.privacyNoticePrefix} {offer.business_name}.{" "}
+                  {t.privacyNoticeSuffix}
+                </span>
+              </p>
             </form>
           )}
         </div>
@@ -665,7 +714,7 @@ export function OfferFollowUpCard({
               onClick={onClose}
               className="inline-flex h-10 w-full items-center justify-center rounded-full bg-[#EAF0FA] px-5 text-sm font-medium text-[#041E49] transition-colors hover:bg-[#D3E3FD] sm:w-auto"
             >
-              Back to Q&amp;A
+              {t.backToQa}
             </button>
           ) : (
             <>
@@ -675,7 +724,7 @@ export function OfferFollowUpCard({
                 onClick={onClose}
                 className="inline-flex h-10 items-center justify-center rounded-full border border-[#DCE3F0] bg-white px-5 text-sm font-medium text-[#444746] transition-colors hover:bg-[#F0F4F9]"
               >
-                Cancel
+                {t.cancel}
               </button>
 
               <button
@@ -703,12 +752,12 @@ export function OfferFollowUpCard({
                 ) : selectedAction === "accepted" ? (
                   <>
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Confirm Acceptance</span>
+                    <span>{t.confirmAcceptance}</span>
                   </>
                 ) : (
                   <>
                     <PhoneCall className="h-4 w-4" aria-hidden="true" />
-                    <span>Send Callback Request</span>
+                    <span>{t.sendCallbackRequest}</span>
                   </>
                 )}
               </button>

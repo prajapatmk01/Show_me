@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import {
+  deleteOffer,
   getCustomerResponses,
   getGaps,
   getOffer,
   getStorageMode,
+  isOfferExpired,
   updateGapResolved,
   updateResponseFollowedUp,
 } from "@/lib/db";
@@ -30,6 +32,18 @@ export async function GET(_request: Request, context: RouteContext) {
 
     if (!offer) {
       return NextResponse.json({ error: "Offer not found." }, { status: 404 });
+    }
+
+    if (isOfferExpired(offer)) {
+      return NextResponse.json(
+        {
+          error: "This offer link has expired.",
+          expired: true,
+          business_name: offer.business_name,
+          title: offer.title,
+        },
+        { status: 410 }
+      );
     }
 
     const payload: OfferWithGaps = {
@@ -156,6 +170,35 @@ export async function PATCH(request: Request, context: RouteContext) {
     );
     return NextResponse.json(
       { error: "Failed to update offer activity." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(_request: Request, context: RouteContext) {
+  const { offerId } = await context.params;
+  if (!offerId || !offerId.trim()) {
+    return NextResponse.json({ error: "Missing offerId." }, { status: 400 });
+  }
+
+  try {
+    const trimmedId = offerId.trim();
+    const deleted = await deleteOffer(trimmedId);
+    if (!deleted) {
+      return NextResponse.json({ error: "Offer not found." }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { deleted: true, id: trimmedId },
+      { status: 200 }
+    );
+  } catch (err) {
+    console.error(
+      "Failed to delete offer:",
+      err instanceof Error ? err.message : err
+    );
+    return NextResponse.json(
+      { error: "Failed to delete offer." },
       { status: 500 }
     );
   }

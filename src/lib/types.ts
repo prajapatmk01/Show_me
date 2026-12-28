@@ -4,6 +4,7 @@ export interface Offer {
   business_name: string;
   content: string;
   created_at: string;
+  expires_at?: string;
   contact_whatsapp?: string;
   contact_email?: string;
   next_step_url?: string;
@@ -59,10 +60,20 @@ export interface AskResponse {
   gap_id?: string;
 }
 
+export interface VoiceAskResponse extends AskResponse {
+  transcript: string;
+}
+
+export interface VoiceSpeakRequest {
+  text: string;
+  language?: string;
+}
+
 export interface CreateOfferRequest {
   title?: string;
   business_name?: string;
   content: string;
+  expires_in_days?: number | null;
   contact_whatsapp?: string;
   contact_email?: string;
   next_step_url?: string;

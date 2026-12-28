@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addCustomerResponse, getOffer } from "@/lib/db";
+import { addCustomerResponse, getOffer, isOfferExpired } from "@/lib/db";
 import type { CustomerResponseAction } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -101,6 +101,13 @@ export async function POST(request: Request, context: RouteContext) {
     const offer = await getOffer(offerId);
     if (!offer) {
       return NextResponse.json({ error: "Offer not found." }, { status: 404 });
+    }
+
+    if (isOfferExpired(offer)) {
+      return NextResponse.json(
+        { error: "This offer link has expired.", expired: true },
+        { status: 410 }
+      );
     }
 
     const response = await addCustomerResponse(offer.id, {

@@ -144,6 +144,14 @@ function sanitizeId(id: string): string | null {
   return trimmed;
 }
 
+export function isOfferExpired(offer: Offer): boolean {
+  if (!offer.expires_at) {
+    return false;
+  }
+  const expiresAtMs = Date.parse(offer.expires_at);
+  return Number.isFinite(expiresAtMs) && Date.now() > expiresAtMs;
+}
+
 export async function createOffer(input: CreateOfferRequest): Promise<Offer> {
   const id = generateShortId(8);
   const title =
@@ -156,6 +164,14 @@ export async function createOffer(input: CreateOfferRequest): Promise<Offer> {
       ? input.business_name.trim()
       : "Business";
   const content = input.content.trim();
+
+  const expiresAt =
+    typeof input.expires_in_days === "number" &&
+    Number.isFinite(input.expires_in_days) &&
+    input.expires_in_days >= 1 &&
+    input.expires_in_days <= 365
+      ? new Date(Date.now() + input.expires_in_days * 86_400_000).toISOString()
+      : undefined;
 
   const contactWhatsapp = cleanOptionalString(input.contact_whatsapp);
   const contactEmail =
@@ -170,6 +186,7 @@ export async function createOffer(input: CreateOfferRequest): Promise<Offer> {
     business_name: businessName,
     content,
     created_at: new Date().toISOString(),
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
     ...(contactWhatsapp ? { contact_whatsapp: contactWhatsapp } : {}),
     ...(contactEmail ? { contact_email: contactEmail } : {}),
     ...(nextStepUrl ? { next_step_url: nextStepUrl } : {}),
@@ -210,6 +227,7 @@ export async function getOffer(offerId: string): Promise<Offer | null> {
     if (!data) {
       return null;
     }
+    const expiresAt = cleanOptionalString(data.expires_at);
     const contactWhatsapp = cleanOptionalString(data.contact_whatsapp);
     const contactEmail = cleanOptionalString(data.contact_email);
     const nextStepUrl = cleanOptionalString(data.next_step_url);
@@ -225,6 +243,7 @@ export async function getOffer(offerId: string): Promise<Offer | null> {
         typeof data.created_at === "string"
           ? data.created_at
           : new Date().toISOString(),
+      ...(expiresAt ? { expires_at: expiresAt } : {}),
       ...(contactWhatsapp ? { contact_whatsapp: contactWhatsapp } : {}),
       ...(contactEmail ? { contact_email: contactEmail } : {}),
       ...(nextStepUrl ? { next_step_url: nextStepUrl } : {}),
@@ -526,4 +545,54 @@ export async function updateResponseFollowedUp(
   target.followed_up = followedUp;
   persistLocalStore(store);
   return { ...target };
+}
+
+export async function deleteOffer(offerId: string): Promise<boolean> {
+  const safeId = sanitizeId(offerId);
+  if (!safeId) {
+    return false;
+  }
+
+  if (getStorageMode() === "firestore") {
+    const db = getFirestoreClient();
+    const offerRef = db.collection("offers").doc(safeId);
+    const offerSnap = await offerRef.get();
+    if (!offerSnap.exists) {
+      return false;
+    }
+
+    const [gapsSnap, responsesSnap] = await Promise.all([
+      offerRef.collection("gaps").get(),
+      offerRef.collection("responses").get(),
+    ]);
+
+    const refsToDelete = [
+      ...gapsSnap.docs.map((doc) => doc.ref),
+      ...responsesSnap.docs.map((doc) => doc.ref),
+      offerRef,
+    ];
+
+    const BATCH_LIMIT = 450;
+    for (let i = 0; i < refsToDelete.length; i += BATCH_LIMIT) {
+      const batch = db.batch();
+      const chunk = refsToDelete.slice(i, i + BATCH_LIMIT);
+      for (const ref of chunk) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    return true;
+  }
+
+  const store = getLocalStore();
+  if (!store.offers[safeId]) {
+    return false;
+  }
+
+  delete store.offers[safeId];
+  delete store.gaps[safeId];
+  delete store.responses[safeId];
+  persistLocalStore(store);
+  return true;
 }

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Offer Q&A — Show Me",
   description:
-    "Ask questions about this offer in any Indian language and get strictly verified answers with exact citations.",
+    "Ask questions about this offer by text or voice in any language worldwide — English, Spanish, Arabic, Hindi, French, Mandarin, and 100+ more — with strictly verified citations.",
 };
 
 interface OfferPageProps {

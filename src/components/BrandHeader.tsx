@@ -1,0 +1,104 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+interface BrandHeaderProps {
+  rightSlot?: ReactNode;
+  showDashboardLink?: boolean;
+  compact?: boolean;
+}
+
+function ShowMeBrandMark() {
+  return (
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="h-8 w-8 shrink-0"
+      aria-hidden="true"
+    >
+      {/* Clean document frame in Google Blue */}
+      <path
+        d="M8.5 4.5H18.5L23.5 9.5V25C23.5 26.3807 22.3807 27.5 21 27.5H8.5C7.11929 27.5 6 26.3807 6 25V7C6 5.61929 7.11929 4.5 8.5 4.5Z"
+        fill="#E8F0FE"
+        stroke="#4285F4"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      {/* Folded corner accent in Google Red */}
+      <path
+        d="M18 4.5V9.5C18 10.0523 18.4477 10.5 19 10.5H23.5"
+        stroke="#EA4335"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Document text lines */}
+      <path
+        d="M10 15H16.5"
+        stroke="#4285F4"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      <path
+        d="M10 19.25H14.5"
+        stroke="#FBBC04"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      {/* Verified sparkle / citation mark in Google Green */}
+      <circle cx="22.5" cy="21.5" r="5" fill="#FFFFFF" />
+      <path
+        d="M22.5 17.5L23.62 20.38L26.5 21.5L23.62 22.62L22.5 25.5L21.38 22.62L18.5 21.5L21.38 20.38L22.5 17.5Z"
+        fill="#34A853"
+      />
+    </svg>
+  );
+}
+
+export function BrandHeader({
+  rightSlot,
+  showDashboardLink = false,
+  compact = false,
+}: BrandHeaderProps) {
+  return (
+    <header className="sticky top-0 z-30 border-b border-[#DCE3F0]/90 bg-white/85 shadow-[0_1px_12px_-4px_rgba(15,23,42,0.08)] backdrop-blur-xl">
+      {/* Razor-thin 3px Google 4-color gradient accent strip */}
+      <div className="google-accent-bar h-[3px] w-full" aria-hidden="true" />
+
+      <div
+        className={`mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 ${
+          compact ? "h-14" : "h-16"
+        }`}
+      >
+        <Link
+          href="/"
+          className="group flex min-w-0 items-center gap-2.5 rounded-lg focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none"
+        >
+          <ShowMeBrandMark />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="font-display truncate text-[19px] font-medium tracking-tight text-[#1F1F1F]">
+              Show Me
+            </span>
+            <span className="hidden rounded-full border border-[#D3E3FD] bg-[#E8F0FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0B57D0] sm:inline-flex">
+              AI Offer Studio
+            </span>
+          </div>
+        </Link>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {rightSlot}
+          {showDashboardLink && (
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center rounded-full border border-[#DCE3F0] bg-white px-4 text-sm font-medium text-[#1F1F1F] transition-colors hover:border-[#C2D7FC] hover:bg-[#F0F4F9] focus:ring-2 focus:ring-[#1A73E8] focus:ring-offset-2 focus:outline-none"
+            >
+              For Businesses
+            </Link>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

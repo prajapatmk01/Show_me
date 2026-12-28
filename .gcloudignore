@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+.env.*
+.local-data/
+node_modules/
+.next/
+.venv/
+venv/
+__pycache__/
+*.md
